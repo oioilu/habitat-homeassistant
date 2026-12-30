@@ -1,5 +1,12 @@
 # 更新日志 / Changelog
 
+### v0.5.7 (2026-12-30)
+
+**修复多配置项共用云端账号时云端传感器唯一 ID 冲突报错**
+
+- **场景**：同一账号下多个配置项（例如主网关 entry + 独立网关 entry）都启用云端登录时，两边都会给云端专属设备（四合一水处理器 / 地暖防冻状态）创建同一批 `habitat_cloud_*` 唯一 ID，后注册的 entry 触发 `Platform habitat does not generate unique IDs. ... already exists - ignoring ...` 报错（实体被忽略，数值仍由先注册的 entry 正常提供）。
+- **修复**：`sensor.py` 创建云端传感器前先查实体注册表——唯一 ID 已被**其它配置项**持有则跳过，由第一个注册的 entry 持有该批实体；同一 entry 内不受影响。
+
 ### v0.5.6 (2026-12-13)
 
 **修复真机实测挖出的网关 `simple-http-server` Keep-Alive 断连 Bug**

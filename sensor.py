@@ -18,6 +18,7 @@ from homeassistant.const import (
     UnitOfVolumeFlowRate,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -176,33 +177,53 @@ async def async_setup_entry(
     # --- 云端设备：四合一水处理器 + 地暖防冻状态（网关不单独上报 anti_freeze_state）---
     cloud_coordinator = data.get("cloud_coordinator")
     if cloud_coordinator is not None:
+        ent_reg = er.async_get(hass)
+
+        def _cloud_entity_owned_by_other_entry(unique_id: str) -> bool:
+            """云端设备（同账号下多网关多个配置项）共享同一批唯一 ID。
+
+            第一个注册的配置项拥有该实体，其余配置项跳过，避免
+            「Platform habitat does not generate unique IDs ... already exists」报错。
+            """
+            entity_id = ent_reg.async_get_entity_id("sensor", DOMAIN, unique_id)
+            if entity_id is None:
+                return False
+            existing = ent_reg.async_get(entity_id)
+            return bool(
+                existing
+                and existing.config_entry_id
+                and existing.config_entry_id != config_entry.entry_id
+            )
+
         for cloud_device in cloud_coordinator.data or []:
             tcode = cloud_device.get("type_code")
             if tcode == CLOUD_WATER_TYPE:
                 for spec in WATER_SENSORS:
-                    sensors.append(
-                        HabitatCloudWaterSensor(
-                            cloud_coordinator, cloud_device, gateway_identifier, *spec
-                        )
+                    cloud_sensor = HabitatCloudWaterSensor(
+                        cloud_coordinator, cloud_device, gateway_identifier, *spec
                     )
+                    if _cloud_entity_owned_by_other_entry(cloud_sensor.unique_id):
+                        continue
+                    sensors.append(cloud_sensor)
             elif tcode == CLOUD_FLOORHEAT_TYPE:
                 attrs = cloud_device.get("attrs") or {}
                 if "anti_freeze_state" in attrs:
-                    sensors.append(
-                        HabitatCloudWaterSensor(
-                            cloud_coordinator,
-                            cloud_device,
-                            gateway_identifier,
-                            "anti_freeze_state",
-                            "地暖防冻状态",
-                            1,
-                            None,
-                            None,
-                            None,
-                            "mdi:snowflake-thermometer",
-                            attach_to_local_device=True,
-                        )
+                    cloud_sensor = HabitatCloudWaterSensor(
+                        cloud_coordinator,
+                        cloud_device,
+                        gateway_identifier,
+                        "anti_freeze_state",
+                        "地暖防冻状态",
+                        1,
+                        None,
+                        None,
+                        None,
+                        "mdi:snowflake-thermometer",
+                        attach_to_local_device=True,
                     )
+                    if _cloud_entity_owned_by_other_entry(cloud_sensor.unique_id):
+                        continue
+                    sensors.append(cloud_sensor)
 
     async_add_entities(sensors)
 
