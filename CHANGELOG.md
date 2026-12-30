@@ -1,5 +1,14 @@
 # 更新日志 / Changelog
 
+### v0.5.8 (2026-12-30)
+
+**清理 HA 弃用 API + 支持「网关不报 state* 的开关面板」**
+
+- **弃用 API 清理**（未来 HA 版本会删除，启动时刷 warning）：
+  - `sensor.py`：`CONCENTRATION_MICROGRAMS_PER_CUBIC_METER` / `CONCENTRATION_PARTS_PER_MILLION` → `UnitOfDensity.MICROGRAMS_PER_CUBIC_METER` / `UnitOfRatio.PARTS_PER_MILLION`
+  - `climate.py`：`_attr_temperature_unit` → `_attr_native_temperature_unit`
+- **新增云端通道开关实体**：部分开关面板（如露台单键开关 ZSW5BGJ）网关只上报 `devName`、没有 `state*` 属性，旧版直接跳过不建实体。现在若云端元数据里有它接的普通灯通道（如 `state1 = 壁灯`），仍会建一个 switch 实体：状态读云端协调器，控制走本地网关（写 `stateN`），失败回退云端普通灯接口。
+
 ### v0.5.7 (2026-12-30)
 
 **修复多配置项共用云端账号时云端传感器唯一 ID 冲突报错**

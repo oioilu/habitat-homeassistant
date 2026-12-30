@@ -154,7 +154,7 @@ class HabitatClimate(HabitatAvailabilityMixin, ClimateEntity):
         HVACMode.HEAT_COOL,
     ]
     _attr_fan_modes = AC_FAN_MODES
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_min_temp = 16.0
     _attr_max_temp = 30.0
     _attr_target_temperature_step = 0.5

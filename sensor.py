@@ -9,9 +9,9 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
-    CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
-    CONCENTRATION_PARTS_PER_MILLION,
     PERCENTAGE,
+    UnitOfDensity,
+    UnitOfRatio,
     UnitOfTemperature,
     UnitOfTime,
     UnitOfVolume,
@@ -49,8 +49,8 @@ _LOGGER = logging.getLogger(__name__)
 # 字段：属性名, 实体名, 倍率, 单位, device_class, state_class, 图标
 # 倍率与单位依据设备自带的 describe 字段（例如 ins_fr「1111 表示 11.11 立方」→ ×0.01）。
 WATER_SENSORS: tuple[tuple, ...] = (
-    ("ro_rwq", "原水 TDS", 1, CONCENTRATION_PARTS_PER_MILLION, None, SensorStateClass.MEASUREMENT, "mdi:water-percent"),
-    ("ro_pwq", "纯水 TDS", 1, CONCENTRATION_PARTS_PER_MILLION, None, SensorStateClass.MEASUREMENT, "mdi:water-percent"),
+    ("ro_rwq", "原水 TDS", 1, UnitOfRatio.PARTS_PER_MILLION, None, SensorStateClass.MEASUREMENT, "mdi:water-percent"),
+    ("ro_pwq", "纯水 TDS", 1, UnitOfRatio.PARTS_PER_MILLION, None, SensorStateClass.MEASUREMENT, "mdi:water-percent"),
     ("ins_fr", "软水瞬时流量", 0.01, UnitOfVolumeFlowRate.CUBIC_METERS_PER_HOUR, None, SensorStateClass.MEASUREMENT, "mdi:waves-arrow-right"),
     ("pw_ifr", "净水瞬时流量", 0.1, UnitOfVolumeFlowRate.LITERS_PER_MINUTE, None, SensorStateClass.MEASUREMENT, "mdi:water-pump"),
     ("rw_pc", "软水剩余制水量", 0.01, UnitOfVolume.CUBIC_METERS, None, SensorStateClass.MEASUREMENT, "mdi:water-minus"),
@@ -117,13 +117,13 @@ async def async_setup_entry(
                 HabitatSensor(api, coordinator, gateway_identifier, device_uid, name, "湿度", device, "humidity", SensorDeviceClass.HUMIDITY, PERCENTAGE, state_class=SensorStateClass.MEASUREMENT, **common_kw)
             )
             sensors.append(
-                HabitatSensor(api, coordinator, gateway_identifier, device_uid, name, "PM2.5", device, "PM2_5U", SensorDeviceClass.PM25, CONCENTRATION_MICROGRAMS_PER_CUBIC_METER, state_class=SensorStateClass.MEASUREMENT, **common_kw)
+                HabitatSensor(api, coordinator, gateway_identifier, device_uid, name, "PM2.5", device, "PM2_5U", SensorDeviceClass.PM25, UnitOfDensity.MICROGRAMS_PER_CUBIC_METER, state_class=SensorStateClass.MEASUREMENT, **common_kw)
             )
             sensors.append(
-                HabitatSensor(api, coordinator, gateway_identifier, device_uid, name, "PM10", device, "PM10U", SensorDeviceClass.PM10, CONCENTRATION_MICROGRAMS_PER_CUBIC_METER, state_class=SensorStateClass.MEASUREMENT, **common_kw)
+                HabitatSensor(api, coordinator, gateway_identifier, device_uid, name, "PM10", device, "PM10U", SensorDeviceClass.PM10, UnitOfDensity.MICROGRAMS_PER_CUBIC_METER, state_class=SensorStateClass.MEASUREMENT, **common_kw)
             )
             sensors.append(
-                HabitatSensor(api, coordinator, gateway_identifier, device_uid, name, "CO2", device, "CO2M", SensorDeviceClass.CO2, CONCENTRATION_PARTS_PER_MILLION, state_class=SensorStateClass.MEASUREMENT, **common_kw)
+                HabitatSensor(api, coordinator, gateway_identifier, device_uid, name, "CO2", device, "CO2M", SensorDeviceClass.CO2, UnitOfRatio.PARTS_PER_MILLION, state_class=SensorStateClass.MEASUREMENT, **common_kw)
             )
             sensors.append(
                 HabitatSensor(api, coordinator, gateway_identifier, device_uid, name, "AQI", device, "homeAQI", SensorDeviceClass.AQI, None, state_class=SensorStateClass.MEASUREMENT, **common_kw)
@@ -171,7 +171,7 @@ async def async_setup_entry(
                 HabitatSensor(api, coordinator, gateway_identifier, device_uid, name, "气体状态", device, "sensor_gas_state", None, None, **common_kw)
             )
             sensors.append(
-                HabitatSensor(api, coordinator, gateway_identifier, device_uid, name, "气体浓度", device, "sensor_gas_concentration", None, CONCENTRATION_PARTS_PER_MILLION, state_class=SensorStateClass.MEASUREMENT, **common_kw)
+                HabitatSensor(api, coordinator, gateway_identifier, device_uid, name, "气体浓度", device, "sensor_gas_concentration", None, UnitOfRatio.PARTS_PER_MILLION, state_class=SensorStateClass.MEASUREMENT, **common_kw)
             )
 
     # --- 云端设备：四合一水处理器 + 地暖防冻状态（网关不单独上报 anti_freeze_state）---

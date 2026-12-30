@@ -11,7 +11,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 
 from .api import HabitatAPI
 from .const import (
@@ -27,6 +27,7 @@ from .const import (
 from .control import HabitatControlRouter
 from .helpers import DebouncedRefresher, HabitatAvailabilityMixin, friendly_model_name
 from .metadata import (
+    get_device_metadata,
     has_cloud_metadata_for_device,
     resolve_channel_name,
     resolve_device_area,
@@ -48,6 +49,24 @@ def _extract_state_indices(dev_attrs: list) -> list[int]:
         if m:
             indices.add(int(m.group(1)))
     return sorted(indices)
+
+
+def _extract_cloud_channel_indices(
+    metadata: dict[str, Any] | None, device_uid: str
+) -> list[int]:
+    """网关没报 state* 属性时，用云端元数据的 channels（如 {'state1': '壁灯'}）推通道号。
+
+    例：露台单键开关（ZSW5BGJ）网关只上报 devName，但云端有它接的普通灯（LI02）和实时状态。
+    """
+    meta = get_device_metadata(metadata, device_uid) if metadata else None
+    if not meta:
+        return []
+    out: set[int] = set()
+    for name in (meta.get("channels") or {}):
+        m = _STATE_INDEX_RE.match(str(name))
+        if m:
+            out.add(int(m.group(1)))
+    return sorted(out)
 
 
 def _channel_label_for_switch(
@@ -125,6 +144,7 @@ async def async_setup_entry(
     refresher: DebouncedRefresher | None = data.get("debounced_refresher")
     metadata: dict[str, Any] = data.get("cloud_metadata") or {}
     panels_smart_only: set[str] = data.get("panels_smart_only") or set()
+    cloud_coordinator = data.get("cloud_coordinator")
     devices = coordinator.data or []
 
     switches = []
@@ -149,8 +169,14 @@ async def async_setup_entry(
         device_name = resolve_device_name(metadata, device_uid, gw_name)
         suggested_area = resolve_device_area(metadata, device_uid)
         indices = _extract_state_indices(dev_attrs)
+        cloud_channel = False
         if not indices:
-            # 纯情景开关（如 CUN01GJ）网关根本没有 state* 属性，不再硬建无效的 state0 开关
+            # 网关只报 devName（无 state* 属性）的开关面板：若云端元数据里有它接的普通灯通道
+            # （如露台单键开关 → state1=壁灯），仍建实体：状态读云端，控制走本地网关。
+            indices = _extract_cloud_channel_indices(metadata, device_uid)
+            cloud_channel = bool(indices)
+        if not indices:
+            # 纯情景开关（如 CUN01GJ）网关根本没有 state* 属性，也不再硬建无效的 state0 开关
             _LOGGER.debug("开关 %s (%s) 没有 state* 通道，跳过创建 switch 实体", device_uid, model)
             continue
 
@@ -161,6 +187,24 @@ async def async_setup_entry(
             )
             # 云端已给出明确灯名（如「台盆镜柜灯带」）时直接用作实体名；否则「设备名 通道名」
             entity_name = cloud_ch_name if cloud_ch_name else f"{device_name} {channel_label}"
+            if cloud_channel:
+                switches.append(
+                    HabitatCloudChannelSwitch(
+                        cloud_coordinator,
+                        coordinator,
+                        apis_by_uid,
+                        primary_uid,
+                        default_api,
+                        gateway_identifier,
+                        device_uid,
+                        device_name,
+                        entity_name,
+                        device,
+                        idx,
+                        suggested_area=suggested_area,
+                    )
+                )
+                continue
             enabled_default = _should_enable_switch_channel(
                 model, device_uid, idx, metadata, panels_smart_only
             )
@@ -373,3 +417,153 @@ class HabitatSwitch(HabitatAvailabilityMixin, SwitchEntity):
                 self._device_data = device
                 self._update_state()
                 break
+
+
+class HabitatCloudChannelSwitch(CoordinatorEntity, SwitchEntity):
+    """网关不报 state* 的开关面板通道（如露台单键开关 ZSW5BGJ）。
+
+    这类面板在网关侧只上报 devName，没有 state1 等属性，读不到状态；
+    但云端元数据记录了它接的普通灯（LI02）及实时状态（state1）。
+    因此：状态读云端 coordinator；控制仍走本地网关（写 stateN），失败则回退云端接口。
+    """
+
+    def __init__(
+        self,
+        cloud_coordinator,
+        local_coordinator: DataUpdateCoordinator,
+        apis_by_uid: dict,
+        primary_uid: str,
+        default_api: HabitatAPI,
+        gateway_identifier: str,
+        device_uid: str,
+        device_name: str,
+        entity_name: str,
+        device_data: dict,
+        channel_index: int,
+        suggested_area: str | None = None,
+    ) -> None:
+        super().__init__(cloud_coordinator)
+        self._local_coordinator = local_coordinator
+        self._apis_by_uid = apis_by_uid or {}
+        self._primary_uid = primary_uid
+        self._default_api = default_api
+        self._gateway_identifier = gateway_identifier
+        self._device_uid = device_uid
+        self._device_name = device_name
+        self._name = entity_name
+        self._device_data = device_data
+        self._channel_index = channel_index
+        self._suggested_area = suggested_area
+        self._attr_entity_registry_enabled_default = True
+        self._attr_entity_registry_visible_default = True
+
+    @property
+    def unique_id(self) -> str:
+        """Return unique ID."""
+        return f"habitat_switch_{self._device_uid}_{self._channel_index}"
+
+    @property
+    def name(self) -> str:
+        """Return name."""
+        return self._name
+
+    def _local_api(self) -> HabitatAPI:
+        for device in self._local_coordinator.data or []:
+            if device.get("deviceUid") == self._device_uid:
+                child_uid = device.get("childGatewayId") or self._primary_uid
+                return (
+                    self._apis_by_uid.get(child_uid)
+                    or self._apis_by_uid.get(self._primary_uid)
+                    or self._default_api
+                )
+        return self._apis_by_uid.get(self._primary_uid) or self._default_api
+
+    def _cloud_light(self) -> dict[str, Any] | None:
+        """云端里该面板对应的普通灯（LI02）记录（含 state1 实时状态）。"""
+        for dev in self.coordinator.data or []:
+            if (
+                str(dev.get("device_number")) == self._device_uid
+                and dev.get("type_code") == "LI"
+            ):
+                return dev
+        return None
+
+    @property
+    def available(self) -> bool:
+        dev = self._cloud_light()
+        return bool(super().available and dev and dev.get("online"))
+
+    @property
+    def is_on(self) -> bool | None:
+        dev = self._cloud_light()
+        if not dev:
+            return None
+        raw = (dev.get("attrs") or {}).get(f"state{self._channel_index}")
+        if raw is None:
+            return None
+        try:
+            return bool(int(raw))
+        except (TypeError, ValueError):
+            return str(raw).strip().lower() in ("1", "true", "on")
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Return device info. All channels share same physical device."""
+        return DeviceInfo(
+            identifiers={(DOMAIN, self._device_uid)},
+            name=self._device_name,
+            manufacturer="栖息地",
+            model=friendly_model_name(self._device_data.get("model", ""), "智能开关"),
+            suggested_area=self._suggested_area,
+            via_device=(DOMAIN, self._gateway_identifier),
+        )
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._async_set(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._async_set(False)
+
+    async def _async_set(self, on: bool) -> None:
+        """本地网关写 stateN；失败则回退云端普通灯接口。"""
+        ok = False
+        try:
+            ok = await self._local_api().set_switch(
+                self._device_uid, 1 if on else 0, self._channel_index
+            )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("云端通道开关本地控制异常 %s: %s", self._device_uid, err)
+            ok = False
+        if not ok:
+            ok = await self._cloud_set(on)
+        if ok:
+            await self.coordinator.async_request_refresh()
+        else:
+            _LOGGER.warning(
+                "开关 %s 通道%s 控制失败（本地与云端都未成功）",
+                self._device_uid,
+                self._channel_index,
+            )
+
+    async def _cloud_set(self, on: bool) -> bool:
+        """云端普通灯（LI02）开关接口。"""
+        capi = getattr(self.coordinator, "api", None)
+        if capi is None or not getattr(capi, "token", None):
+            return False
+        meta = (getattr(self.coordinator, "metadata", None) or {}).get("devices") or {}
+        targets = (meta.get(self._device_uid) or {}).get("cloud_targets") or {}
+        target = targets.get(f"LI02:state{self._channel_index}")
+        if target is None:
+            for key, val in targets.items():
+                if str(key).startswith("LI02"):
+                    target = val
+                    break
+        if not target:
+            return False
+        try:
+            return await capi.async_set_light_state(
+                target["device_id"], target["room_id"], on
+            )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("云端普通灯开关失败 %s: %s", self._device_uid, err)
+            return False
