@@ -2,11 +2,22 @@
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/)
 [![HA Version](https://img.shields.io/badge/Home%20Assistant-2024.1%2B-green)](https://www.home-assistant.io/)
-[![Release](https://img.shields.io/github/v/release/helixzz/habitat-homeassistant)](https://github.com/helixzz/habitat-homeassistant/releases)
+[![Release](https://img.shields.io/github/v/release/oioilu/habitat-homeassistant)](https://github.com/oioilu/habitat-homeassistant/releases)
 
 简体中文 | [English](./README_EN.md)
 
 将 **栖息地（Habitat）** 全屋智能系统接入 Home Assistant：**本地局域网直连控制**（不依赖云端，响应更快、可对接 HomeKit），并支持可选关联栖息地云端账号，实现**一键自动分房与命名**、**四合一水处理器监测**以及**本地优先 + 云端自动容灾**。
+
+---
+
+## 关于本仓库
+
+- **原项目**：[helixzz/habitat-homeassistant](https://github.com/helixzz/habitat-homeassistant)（作者 [@helixzz](https://github.com/helixzz)），本项目是基于它的 fork，代码和文档大部分来自原作者。
+- **本 fork 的修改**：在 v0.5.6 的基础上只做了一处修复（v0.5.7），其余与上游保持一致，改动明细见 [CHANGELOG.md](./CHANGELOG.md)。
+
+### 本 fork 的修改（相对上游）
+
+- **v0.5.7（2026-12-30）**：修复同一云端账号下多个配置项（例如主网关 entry + 独立网关 entry）都启用云端时的重复 ID 报错——`Platform habitat does not generate unique IDs ... already exists`。现在创建云端传感器（水处理器 / 地暖防冻状态）前会先查实体注册表，唯一 ID 已被其它配置项持有则跳过，由先注册的配置项持有该批实体。
 
 ---
 
@@ -31,9 +42,9 @@
 无需敲命令，跟着以下 4 步即可完成，后续也能在 HACS 里一键升级：
 
 1. 确保 Home Assistant 已安装 [HACS](https://hacs.xyz/)。
-2. 点击下方按钮直接跳转添加仓库（或打开 **HACS → 右上角 ⋮ → 自定义仓库**，粘贴 `https://github.com/helixzz/habitat-homeassistant`，类别选 **集成**）：
+2. 点击下方按钮直接跳转添加仓库（或打开 **HACS → 右上角 ⋮ → 自定义仓库**，粘贴 `https://github.com/oioilu/habitat-homeassistant`，类别选 **集成**）：
 
-   [![添加到 HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=helixzz&repository=habitat-homeassistant&category=integration)
+   [![添加到 HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=oioilu&repository=habitat-homeassistant&category=integration)
 
 3. 在 HACS 搜索 **栖息地**（Habitat）→ 点击 **下载**。
 4. **重启 Home Assistant**。
