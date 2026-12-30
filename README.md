@@ -37,9 +37,26 @@
 
 ---
 
-## 快速安装（推荐 HACS）
+## 快速安装（应用商店 / HACS）
 
-无需敲命令，跟着以下 4 步即可完成，后续也能在 HACS 里一键升级：
+> **Home Assistant 2026.11 起，HACS 已并入 HA 内置的「应用商店」（Marketplace）：设置 → 应用商店。**
+> 2026.10 及更早版本继续用 HACS 安装。
+
+### Home Assistant 2026.11 及以上（内置应用商店）
+
+无需安装任何前置插件，开箱即用：
+
+1. 打开 **设置 → 应用商店**（Settings → Marketplace）。
+2. 右上角 **从链接添加（Add from link）**，填 `https://github.com/oioilu/habitat-homeassistant`，点 **添加**。
+   - 第一次会要求先连接 GitHub（按提示输入设备码登录即可，只读公开信息）。
+   - 也可以直接点下方按钮跳转到添加页面：
+
+   [![打开我的 Home Assistant 应用商店](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=oioilu&repository=habitat-homeassistant&category=integration)
+
+3. 在列表里点开 **栖息地智能家庭** → 点 **安装（Install）**。
+4. 装完会直接弹出添加集成向导；个别情况（YAML 配置等）系统会在「修复」里提示重启。
+
+### Home Assistant 2026.10 及更早（HACS）
 
 1. 确保 Home Assistant 已安装 [HACS](https://hacs.xyz/)。
 2. 点击下方按钮直接跳转添加仓库（或打开 **HACS → 右上角 ⋮ → 自定义仓库**，粘贴 `https://github.com/oioilu/habitat-homeassistant`，类别选 **集成**）：
@@ -49,7 +66,7 @@
 3. 在 HACS 搜索 **栖息地**（Habitat）→ 点击 **下载**。
 4. **重启 Home Assistant**。
 
-> 没有安装 HACS？请查看 [手动安装与凭证获取指南](docs/installation.md)。
+> 没有 HACS 或不想用？请查看 [手动安装与凭证获取指南](docs/installation.md)。
 
 ---
 
