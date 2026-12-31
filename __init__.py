@@ -472,6 +472,39 @@ async def _async_setup_cloud(
     return coordinator
 
 
+def _merge_cloud_attrs(devices, cloud_coordinator):
+    """新固件（2.0.1-alpha）的 getgatewaydevice 不再回状态属性（只剩 devName + state0）。
+    用云端协调器里的设备属性把本地缺失的 dev_attrs 补上（本地已有的优先，云端只补空）。
+
+    云端记录与本地设备用 device_number == deviceUid 对应；同一 uid 可能有多条记录
+    （如五合一面板 + 它的水机室内机），全部合并。值为 None 的跳过。
+    """
+    if cloud_coordinator is None or not devices:
+        return devices
+    by_uid = getattr(cloud_coordinator, "devices_by_uid", None) or {}
+    if not by_uid:
+        return devices
+    for dev in devices:
+        if not isinstance(dev, dict):
+            continue
+        uid = str(dev.get("deviceUid") or "")
+        recs = by_uid.get(uid) or []
+        if not recs:
+            continue
+        attrs = dev.get("dev_attrs")
+        if not isinstance(attrs, list):
+            attrs = []
+            dev["dev_attrs"] = attrs
+        have = {str(a.get("name")) for a in attrs if isinstance(a, dict)}
+        for rec in recs:
+            for name, value in ((rec or {}).get("attrs") or {}).items():
+                if value is None or name in have:
+                    continue
+                attrs.append({"name": name, "value": value})
+                have.add(name)
+    return devices
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up 栖息地 from a config entry."""
     config = entry.data
@@ -481,6 +514,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # 记录上一次拉取是否失败：由失败转为成功 = 网关重启/重连过
     gateway_was_down = False
+    # 云端协调器要到后面才建；_async_fetch_devices 里先用这个盒子里的值做状态补齐
+    cloud_ref = {"coord": None}
 
     async def _async_fetch_devices() -> list:
         """从主网关拉取设备列表（主网关可返回主+子网下设备）。"""
@@ -508,7 +543,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.async_create_task(
                 _diagnose_panel_bindings(hass, entry, delay=DECOUPLE_DELAY)
             )
-        return devices
+        return _merge_cloud_attrs(devices, cloud_ref["coord"])
 
     # 轮询间隔可配置：网关没有推送接口，非 HA 发起的变更（物理开关/面板/栖息地 App）
     # 只能等下一次轮询才会反映到 HA，所以间隔直接决定「看起来有多及时」。
@@ -546,6 +581,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # 云端设备（网关看不到的水处理器，以及全屋元数据与双链路云端回退）
     cloud_coordinator = await _async_setup_cloud(hass, entry)
+    cloud_ref["coord"] = cloud_coordinator
+    # 新固件网关不回状态属性 ⇒ 立刻用刚拉到的云端属性补齐一次（否则要等下一轮 15 s 轮询）
+    if cloud_coordinator is not None and coordinator.data:
+        coordinator.async_set_updated_data(_merge_cloud_attrs(list(coordinator.data), cloud_coordinator))
 
     # 合并元数据：优先用云端最新拉取的结果，没有时回退到上次缓存在 options 里的元数据
     # （这样即使用户后来退出云端登录以避免与手机 App 互踢，已导入的房间和设备名也继续保留）
@@ -623,6 +662,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             if cloud_coordinator.metadata:
                 hass.data[DOMAIN][entry.entry_id]["cloud_metadata"] = cloud_coordinator.metadata
                 control_router.update_cached_metadata(cloud_coordinator.metadata)
+            if coordinator.data:
+                coordinator.async_set_updated_data(_merge_cloud_attrs(list(coordinator.data), cloud_coordinator))
 
         entry.async_on_unload(
             cloud_coordinator.async_add_listener(_async_on_cloud_update)
